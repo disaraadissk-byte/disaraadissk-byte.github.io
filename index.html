@@ -1,0 +1,62 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#F6F4FF"><link rel="manifest" href="manifest.json"><title>Softly</title>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;900&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#F6F4FF;--ink:#2E2A47;--card:#fff;--lilac:#7C6BD6;--peach:#FFD9C7;--mint:#CDEFDF}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:500 16px/1.45 Nunito,system-ui,sans-serif;padding:env(safe-area-inset-top) 0 90px}
+main{max-width:480px;margin:auto;padding:20px}h1{font-weight:900;font-size:28px;margin:8px 0 16px}
+textarea,input{width:100%;font:inherit;border:2px solid #E4DFFA;border-radius:20px;padding:14px;background:var(--card);color:var(--ink);margin-bottom:10px}
+button{font:700 15px Nunito,sans-serif;border:0;border-radius:99px;padding:12px 18px;background:var(--lilac);color:#fff}
+.card{background:var(--peach);border-radius:24px;padding:16px;margin:12px 0}.card:nth-child(even){background:var(--mint)}
+.card p{margin:4px 0 10px}.done{opacity:.55;text-decoration:line-through}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);padding:10px 10px calc(10px + env(safe-area-inset-bottom));gap:8px}
+nav button{flex:1;background:none;color:var(--ink)}nav button.on{background:var(--lilac);color:#fff}
+.big{font-size:96px;font-weight:900;text-align:center;color:var(--lilac)}.center{text-align:center}
+.week{display:flex;justify-content:space-between}.dot{width:40px;height:40px;border-radius:50%;background:var(--card);display:grid;place-items:center;font-weight:700}.dot.on{background:var(--lilac);color:#fff}
+</style></head><body><main id="app"></main>
+<nav><button data-t="drop">Drop</button><button data-t="tasks">Tasks</button><button data-t="streak">Streak</button></nav>
+<script>
+const $=s=>document.querySelector(s);
+let S={tasks:[],days:[],url:'',code:''};
+try{S={...S,...JSON.parse(localStorage.softly||'{}')}}catch(e){}
+const save=()=>{try{localStorage.softly=JSON.stringify(S)}catch(e){}};
+const esc=t=>String(t??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const key=d=>d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate();
+const back=n=>{const d=new Date();d.setDate(d.getDate()-n);return key(d)};
+// one missed day in a row is a rest day and keeps the streak
+function streak(){let n=0,miss=0;for(let i=0;i<1000;i++){if(S.days.includes(back(i))){n++;miss=0}else if(i>0&&++miss>1)break}return n}
+let tab='drop',ideas=null,idea='',busy=false,msg='';
+function draw(){
+ let h='';
+ if(tab==='drop'){
+  h='<h1>What’s on your mind?</h1><textarea id="idea" rows="3" placeholder="I need my nails to look clean">'+esc(idea)+'</textarea><button id="send">'+(busy?'Thinking…':'Suggest')+'</button><p>'+esc(msg)+'</p>';
+  if(ideas)h+=ideas.map((o,i)=>`<div class="card"><b>${i?'Paid':'Low-cost'}: ${esc(o.title)}</b><p>${esc(o.details)}</p><p>First step: ${esc(o.step)}</p><button data-pick="${i}">Choose this</button></div>`).join('');
+  h+=`<details><summary>Settings</summary><p><input id="url" placeholder="Apps Script web app link" value="${esc(S.url)}"><input id="code" placeholder="Your passcode" value="${esc(S.code)}"><button id="set">Save settings</button></p></details>`;
+ }else if(tab==='tasks'){
+  h='<h1>Your tasks</h1>'+(S.tasks.length?S.tasks.map((t,i)=>`<div class="card"><div class="${t.done?'done':''}"><b>${esc(t.title)}</b><p>${esc(t.details)}<br>First step: ${esc(t.step)}</p></div>${t.done?'':`<button data-done="${i}">Good enough, done</button> `}<button data-del="${i}">Remove</button></div>`).join(''):'<p>No tasks yet. Drop an idea to start.</p>');
+ }else{
+  h=`<h1>Your streak</h1><div class="big">${streak()}</div><p class="center">days with something done</p><div class="week">${[6,5,4,3,2,1,0].map(i=>{const d=new Date();d.setDate(d.getDate()-i);return `<div class="dot ${S.days.includes(back(i))?'on':''}">${'SMTWTFS'[d.getDay()]}</div>`}).join('')}</div><p class="center">One rest day in a row won’t break it.</p>`;
+ }
+ $('#app').innerHTML=h;
+ document.querySelectorAll('nav button').forEach(b=>b.className=b.dataset.t===tab?'on':'');
+}
+async function suggest(){
+ idea=$('#idea').value.trim();if(!idea||busy)return;
+ if(!S.url){msg='Add your Apps Script link in Settings first.';return draw()}
+ busy=true;msg='';ideas=null;draw();
+ try{const r=await fetch(S.url,{method:'POST',body:JSON.stringify({idea,code:S.code})});const j=await r.json();if(j.error)throw Error(j.error);ideas=j.options.slice(0,2)}
+ catch(e){msg='Couldn’t get ideas: '+e.message}
+ busy=false;draw();
+}
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+ if(d.t)tab=d.t;
+ else if(b.id==='send')return suggest();
+ else if(b.id==='set'){S.url=$('#url').value.trim();S.code=$('#code').value;msg='Settings saved.'}
+ else if(d.pick){S.tasks.unshift({...ideas[d.pick],done:false});ideas=null;idea='';tab='tasks'}
+ else if(d.done){S.tasks[d.done].done=true;const t=back(0);if(!S.days.includes(t))S.days.push(t)}
+ else if(d.del)S.tasks.splice(d.del,1);
+ save();draw()});
+draw();
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
+</script></body></html>
